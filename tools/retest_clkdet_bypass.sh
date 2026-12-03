@@ -2,6 +2,11 @@
 # Compare the MAX96717 PCLK detector bypass on the initialized imx708-revb Link A.
 set -eu
 
+if [[ $# -gt 1 || ($# -eq 1 && $1 != --preview-1fps) ]]; then
+    echo "Usage: bash $0 [--preview-1fps]" >&2
+    exit 2
+fi
+
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 check_link_a() {
     local links
@@ -45,13 +50,30 @@ PY
 )
 original=$(read_video_tx0)
 original_mask=$((original & 4))
+preview_config=''
 restore_bypass() {
+    if [[ -n $preview_config ]]; then
+        rm -f -- "$preview_config"
+    fi
     echo "Restoring original CLKDET_BYP setting."
     set_bypass "$original_mask" || { echo "Restoration could not be verified." >&2; exit 1; }
 }
 trap restore_bypass EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+if [[ ${1:-} == --preview-1fps ]]; then
+    set_bypass 4
+    if [[ -z ${LIBCAMERA_RPI_CONFIG_FILE:-} ]]; then
+        # A one-second frame period coincides with the Pi's default minimum timeout.
+        preview_config=$(mktemp)
+        printf '%s\n' '{"version":1.0,"target":"pisp","pipeline_handler":{"camera_timeout_value_ms":5000}}' > "$preview_config"
+        export LIBCAMERA_RPI_CONFIG_FILE="$preview_config"
+    fi
+    printf 'Link A, camera %s: live preview at 9.4 fps, then 1 fps.\n' "$camera"
+    timeout -k 5s 55s /usr/bin/python3 -u "$script_dir/test_low_framerate.py" --camera "$camera" --fps 1 --preview
+    exit 0
+fi
 
 for mask in 0 4 0; do
     printf '\n=== Link A, camera %s, CLKDET_BYP=%d ===\n' "$camera" "$((mask >> 2))"
