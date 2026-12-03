@@ -20,7 +20,7 @@ def number(value):
     return int(value, 16)
 
 
-def profile(name):
+def profile(name, *, low_framerate_bypass=False):
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name):
         raise ValueError("Invalid profile name")
     path = PROFILES / (name + ".json")
@@ -32,6 +32,7 @@ def profile(name):
     for name in data["overlays"].values():
         if not re.fullmatch(r"[a-z0-9-]+", name) or not (ROOT / "overlays" / (name + ".dts")).is_file():
             raise ValueError(f"Missing or invalid overlay: {name}")
+    supports_bypass = False
     for phase in ("init", "sensor_power", "serializer_csi", "deserializer_a", "deserializer_b", "route_a", "route_ab"):
         if not isinstance(data["pipeline"][phase], list):
             raise ValueError(f"Missing pipeline phase: {phase}")
@@ -50,6 +51,17 @@ def profile(name):
                 number(step["value"])
                 if step["op"] == "update":
                     number(step["mask"])
+            if "option" in step:
+                if (step["option"] != "low-framerate-bypass" or phase != "serializer_csi"
+                        or step["op"] != "update" or step["device"] != "serializer"):
+                    raise ValueError(f"Unsupported pipeline option in {phase}: {step}")
+                if number(step["value"]) != 0 or number(step["verify_mask"]) != number(step["mask"]):
+                    raise ValueError("The bypass step must default to off and verify its mask")
+                supports_bypass = True
+                if low_framerate_bypass:
+                    step["value"] = step["mask"]
+    if low_framerate_bypass and not supports_bypass:
+        raise ValueError(f"Profile {data['id']} does not define the low-framerate bypass")
     for link in ("a", "b"):
         for field in ("sensor_alias", "focus_alias"):
             if not 0 < number(data["links"][link][field]) < 0x80:
@@ -348,6 +360,7 @@ def run_init(bus, data, links, sensor=True):
 def run_pipeline(bus, data, links):
     for link in links:
         select(bus, link, data)
+        print(f"Configuring video for Link {link.upper()}")
         bus.steps(data["pipeline"]["serializer_csi"])
         bus.steps(data["pipeline"]["deserializer_" + link])
     bus.steps(data["pipeline"]["route_ab" if len(links) == 2 else "route_a"])
@@ -374,12 +387,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("validate", "install-overlays", "init-a", "init-b", "init-a-b", "pipeline-a", "pipeline-a-b", "overlays-a-b"))
     parser.add_argument("--profile", default="imx708-revb")
+    parser.add_argument("--low-framerate-bypass", action="store_true",
+                        help="Enable serializer CLKDET_BYP during pipeline setup (default: off)")
     parser.add_argument("--sensor", choices=("yes", "no"), default="yes",
                         help="Configure and verify the image sensor during init (default: yes)")
     args = parser.parse_args()
     if args.sensor == "no" and not args.action.startswith("init"):
         parser.error("--sensor no is only supported for init-a, init-b and init-a-b")
-    data = profile(args.profile)
+    if args.low_framerate_bypass and args.action not in ("pipeline-a", "pipeline-a-b", "validate"):
+        parser.error("--low-framerate-bypass applies to pipeline-a and pipeline-a-b")
+    data = profile(args.profile, low_framerate_bypass=args.low_framerate_bypass)
     if args.action == "validate":
         print(f"Valid profile: {data['id']} ({data['sensor']['name']})")
         return

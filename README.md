@@ -84,6 +84,33 @@ The steps are deliberately separate:
 - `make pipeline-a-b` configures both serializers and deserializer CSI outputs.
 - `make unoverlay` removes only dynamically loaded BE-IIS camera overlays.
 
+### Low frame rates with the IMX708
+
+Stop capture before configuring the video pipeline. For the initialized
+`imx708-revb` setup, choose either the Link A or the dual-link command:
+
+~~~bash
+make pipeline-a   PROFILE=imx708-revb LOW_FRAMERATE_BYPASS=yes
+make pipeline-a-b PROFILE=imx708-revb LOW_FRAMERATE_BYPASS=yes
+~~~
+
+The pipeline selects each serializer separately and sets and verifies bit 2
+(`CLKDET_BYP`) of MAX96717 `VIDEO_TX0` (`0x0110`) before enabling video.
+Run the same target with `LOW_FRAMERATE_BYPASS=no` (the default) to clear
+the bit. Supply the option each time you configure the pipeline. The capture
+application controls the sensor frame rate. The equivalent Python flag is
+`--low-framerate-bypass` for `tools/camera_profile.py pipeline-a` or `pipeline-a-b`.
+
+On a Pi 5 with a Rev. B receiver, a Rev. A serializer and one IMX708 on
+Link A at 4608×2592 RAW10, the 5 fps test delivered 0, 20 and 0 frames in
+consecutive four-second windows with the bypass off, on and off again.
+A 1 fps live preview also worked on Link A. Simultaneous low-rate capture
+on both links and long-duration operation still need hardware validation.
+
+To repeat the hardware test, run `make pipeline-a PROFILE=imx708-revb`, then
+`bash tools/retest_clkdet_bypass.sh`. Add `--preview-1fps` for the monitor
+test. Both tests restore the original bypass setting.
+
 ### GMSL2 link test without a camera
 
 You can verify the MAX96716A ↔ MAX96717 GMSL2 connection before an image

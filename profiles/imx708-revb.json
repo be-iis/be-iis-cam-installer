@@ -281,6 +281,16 @@
         "description": "Configure two-lane CSI-2 input and tunnel forwarding on each MAX96717. Register value carried over from the working IMX708 sequence; individual bit functions have not been confirmed."
       },
       {
+        "op": "update",
+        "option": "low-framerate-bypass",
+        "device": "serializer",
+        "register": "0x0110",
+        "mask": "0x04",
+        "value": "0x00",
+        "verify_mask": "0x04",
+        "description": "Set and verify the selected MAX96717 pixel-clock detector bypass (CLKDET_BYP) before enabling video forwarding."
+      },
+      {
         "op": "write",
         "device": "serializer",
         "register": "0x0002",
