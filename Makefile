@@ -4,7 +4,16 @@ SHELL := /bin/bash
 CAMERA ?= 0
 PROFILE ?= imx708-revb
 SENSOR ?= yes
+LOW_FRAMERATE_BYPASS ?= no
 CAPTURE_DIR ?= captures
+
+ifeq ($(LOW_FRAMERATE_BYPASS),yes)
+bypass_arg := --low-framerate-bypass
+else ifeq ($(LOW_FRAMERATE_BYPASS),no)
+bypass_arg :=
+else
+bypass_arg = $(error LOW_FRAMERATE_BYPASS must be yes or no)
+endif
 
 .PHONY: help driver i2c-mux-driver \
 	init-a init-b init-a-b \
@@ -23,6 +32,7 @@ help:
 		'  make init-b SENSOR=no   Initialise Link B without camera, verify LOCK' \
 		'  make pipeline-a      Configure Link A video pipeline' \
 		'  make pipeline-a-b    Configure both video pipelines' \
+		'  make pipeline-a-b LOW_FRAMERATE_BYPASS=yes   Enable MAX96717 CLKDET_BYP (also for pipeline-a; default: no)' \
 		'  make prepare-a-b     Initialise both links and load selected camera overlays' \
 		'  make prepare-a-b PROFILE=imx708-revb  Select a verified camera profile' \
 		'  make unoverlay       Remove dynamically loaded BE-IIS camera overlays' \
@@ -58,11 +68,11 @@ init-a-b:
 
 # Configure video for Link A only. This intentionally enables Pipe Y only.
 pipeline-a:
-	sudo python3 tools/camera_profile.py pipeline-a --profile "$(PROFILE)"
+	sudo python3 tools/camera_profile.py pipeline-a --profile "$(PROFILE)" $(bypass_arg)
 
 # Configure both video pipelines: A -> CSI1, B -> CSI0.
 pipeline-a-b:
-	sudo python3 tools/camera_profile.py pipeline-a-b --profile "$(PROFILE)"
+	sudo python3 tools/camera_profile.py pipeline-a-b --profile "$(PROFILE)" $(bypass_arg)
 
 # Compile and load two IMX708 overlays: Link A -> CSI1, Link B -> CSI0.
 overlays-a-b:
